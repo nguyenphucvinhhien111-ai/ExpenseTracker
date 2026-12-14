@@ -436,14 +436,9 @@ export default function App() {
   };
 
   const handleAppraiseAsset = async (asset) => {
-    const apiKey = import.meta.env.VITE_GEMINI_API_KEY;
-    if (!apiKey) {
-      showToast('⚠️ Chưa cấu hình biến môi trường VITE_GEMINI_API_KEY');
-      return;
-    }
     setAppraisingId(asset.id);
     try {
-      const { price, note } = await callGeminiAppraisal(asset.name, apiKey);
+      const { price, note } = await callGeminiAppraisal(asset.name);
       if (price > 0) {
         const nextAssets = assets.map((a) =>
           a.id === asset.id ? { ...a, price, estimatedValue: price, note, updatedAt: Date.now() } : a
