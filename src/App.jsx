@@ -6,7 +6,7 @@ import {
   createUserWithEmailAndPassword,
   signOut
 } from 'firebase/auth';
-import { doc, onSnapshot, setDoc, getDoc, serverTimestamp } from 'firebase/firestore';
+import { doc, onSnapshot, setDoc, getDoc, getDocFromServer, serverTimestamp } from 'firebase/firestore';
 import {
   LayoutDashboard,
   PieChart,
@@ -237,9 +237,32 @@ export default function App() {
       );
     });
 
+    const refreshOnResume = async () => {
+      if (document.visibilityState === 'hidden' || !auth.currentUser) return;
+      try {
+        const snap = await getDocFromServer(doc(db, 'users', auth.currentUser.uid));
+        if (snap.exists()) {
+          const data = snap.data();
+          if (Array.isArray(data.transactions)) setTransactions(data.transactions);
+          if (Array.isArray(data.debts)) setDebts(data.debts);
+          if (Array.isArray(data.assets)) setAssets(data.assets);
+          if (typeof data.initialBalance === 'number') {
+            setInitialBalance(data.initialBalance);
+            setInitialBalanceInput(String(data.initialBalance));
+          }
+        }
+      } catch {
+        // ignore network errors on resume
+      }
+    };
+    document.addEventListener('visibilitychange', refreshOnResume);
+    window.addEventListener('focus', refreshOnResume);
+
     return () => {
       unsubscribeAuth();
       if (unsubscribeSnapshot) unsubscribeSnapshot();
+      document.removeEventListener('visibilitychange', refreshOnResume);
+      window.removeEventListener('focus', refreshOnResume);
     };
   }, []);
 
