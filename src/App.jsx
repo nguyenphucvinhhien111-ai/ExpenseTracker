@@ -40,11 +40,32 @@ import bgImg from './assets/expensetracker.jpeg';
 import TransactionModal from './components/TransactionModal';
 import DebtModal from './components/DebtModal';
 import ChartsDashboard from './components/ChartsDashboard';
+import { callGeminiAppraisal } from './utils/geminiAppraisal';
 
 const STORAGE_KEY = 'expense_tracker_web_data_v1';
+const VALID_TABS = ['home', 'stats', 'debts', 'assets', 'settings'];
+
+function getTabFromPath() {
+  const slug = window.location.pathname.replace(/^\/+|\/+$/g, '');
+  return VALID_TABS.includes(slug) ? slug : 'home';
+}
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState('home'); // 'home' | 'stats' | 'debts' | 'assets' | 'settings'
+  const [activeTab, setActiveTabState] = useState(getTabFromPath);
+
+  const setActiveTab = (tab) => {
+    setActiveTabState(tab);
+    const nextPath = tab === 'home' ? '/' : `/${tab}`;
+    if (window.location.pathname !== nextPath) {
+      window.history.pushState({}, '', nextPath);
+    }
+  };
+
+  useEffect(() => {
+    const onPopState = () => setActiveTabState(getTabFromPath());
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
   const [transactions, setTransactions] = useState([]);
   const [debts, setDebts] = useState([]);
   const [assets, setAssets] = useState([]);
@@ -237,7 +258,7 @@ export default function App() {
   }, [debts]);
 
   const totalAssetsValue = useMemo(() => {
-    return assets.reduce((sum, a) => sum + (Number(a.estimatedValue || a.purchasePrice) || 0), 0);
+    return assets.reduce((sum, a) => sum + (Number(a.price ?? a.estimatedValue ?? a.purchasePrice) || 0), 0);
   }, [assets]);
 
   const totalBalance = useMemo(() => {
@@ -422,30 +443,14 @@ export default function App() {
     }
     setAppraisingId(asset.id);
     try {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [{
-              parts: [{
-                text: `Ước tính giá trị thị trường hiện tại (VNĐ) của tài sản: "${asset.name}". Chỉ trả về 1 số nguyên duy nhất (ví dụ: 15000000), không giải thích.`
-              }]
-            }]
-          })
-        }
-      );
-      const data = await res.json();
-      const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-      const numeric = Number(rawText.replace(/[^\d]/g, ''));
-      if (numeric > 0) {
+      const { price, note } = await callGeminiAppraisal(asset.name, apiKey);
+      if (price > 0) {
         const nextAssets = assets.map((a) =>
-          a.id === asset.id ? { ...a, estimatedValue: numeric, updatedAt: Date.now() } : a
+          a.id === asset.id ? { ...a, price, estimatedValue: price, note, updatedAt: Date.now() } : a
         );
         setAssets(nextAssets);
         syncToCloud({ ...latestDataRef.current, assets: nextAssets });
-        showToast(`🤖 AI định giá "${asset.name}": ${formatVND(numeric)}`);
+        showToast(`🤖 AI định giá "${asset.name}": ${formatVND(price)}`);
       } else {
         showToast('⚠️ AI không trả về mức giá hợp lệ');
       }
@@ -1133,9 +1138,14 @@ export default function App() {
                     <div style={{ fontSize: '1.1rem', fontWeight: 600, marginBottom: '6px' }}>
                       {a.icon || '💼'} {a.name}
                     </div>
-                    <div style={{ fontWeight: 700, color: 'var(--income)', marginBottom: '12px' }}>
-                      {maskMoney(a.estimatedValue || a.purchasePrice || 0)}
+                    <div style={{ fontWeight: 700, color: 'var(--income)', marginBottom: '6px' }}>
+                      {maskMoney(a.price ?? a.estimatedValue ?? a.purchasePrice ?? 0)}
                     </div>
+                    {a.note && (
+                      <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '10px' }}>
+                        {a.note}
+                      </div>
+                    )}
                     <div style={{ display: 'flex', gap: '8px' }}>
                       <button
                         className="btn"
